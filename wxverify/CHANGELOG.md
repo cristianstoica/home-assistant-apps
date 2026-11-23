@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.16.26
+
+Meteoblue's daytime calls move to 07:10, 22:10 and 23:10 site time
+(they were 07:10, 10:10 and 11:10). The scoring round at the default
+00:10 is unchanged. Still four calls a day. This is a short test that
+compares what the package serves at 22:10, at 23:10 and at the round.
+With no midday call, the gap from 07:10 to 22:10 is 15 hours, so the
+package reads as stale (the `feed_stale` monitor reason and the
+Forecast page's Stale badge) from about 19:10 until the 22:10 call
+each day.
+Upgrading from 0.16.25: install between 00:40 and 10:10 site time. An
+install later in the day adds calls to a day that has already made
+its morning calls, and the next round can then be refused by the
+daily call budget.
+
 ## 0.16.25
 
 A short trial: meteoblue's three daytime calls all move to the morning.
