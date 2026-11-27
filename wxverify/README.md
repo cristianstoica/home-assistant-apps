@@ -1066,16 +1066,14 @@ With the default cadences, each enabled site makes:
   add-on's defaults are set for Europe; for a site outside Europe, switch it off
   for that site on the Sites page, under Feed Subscriptions.
 - Meteoblue: one multimodel package call at each of four set site times: the
-  scoring round (`00:10` by default), then `07:10`, `22:10` and `23:10`, or `4`
+  scoring round (`00:10` by default), then `06:30`, `17:10` and `19:10`, or `4`
   calls per enabled site per day. The times are set in the code. The feed's
   interval no longer moves these calls; it still decides when the feed reads as
   stale and how long a failed call waits before retrying. The current package
-  costs `16000` credits per call. These times are a short test that compares
-  what the package serves at `22:10`, at `23:10` and at the round. With no
-  midday call, the gap from `07:10` to `22:10` is 15 hours, over the `12`-hour
-  staleness limit, so the package reads as stale (the `feed_stale` monitor
-  reason and the Forecast page's Stale badge) from about `19:10` until the
-  `22:10` call each day, and clears at that call.
+  costs `16000` credits per call. These times are a short test of how soon
+  after each run the earliest models are published. The longest gap between
+  calls, from `06:30` to `17:10`, is under the `12`-hour staleness limit, so the
+  package does not read as stale between calls.
 
 The run a forward Open-Meteo forecast is labelled with, and the time it is
 recorded as issued, are estimated from the time of the fetch: the add-on

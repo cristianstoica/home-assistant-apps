@@ -72,7 +72,7 @@ DAYTIME_FAILURE_COOLDOWN: Final = timedelta(hours=1)
 #: clock order: the round is the day's first call, and the latest round
 #: time (05:00) is before the first of these. Retries give up the last one
 #: first. A trial; each change ships with a release.
-METEOBLUE_DAYTIME_LOCAL_TIMES: Final = ((7, 10), (22, 10), (23, 10))
+METEOBLUE_DAYTIME_LOCAL_TIMES: Final = ((6, 30), (17, 10), (19, 10))
 
 _LOCAL_TIME_RE: Final = re.compile(r"([01]\d|2[0-3]):([0-5]\d)")
 _MINUTES_PER_DAY: Final = 24 * 60

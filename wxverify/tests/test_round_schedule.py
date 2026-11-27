@@ -520,16 +520,16 @@ def test_rs8_meteoblue_slots_dropped_latest_first_and_budget_stops_a_try(
     """RS8 (a): round tries 1 to 3 for P (meteoblue-style) all
     end without a stored row, so a fourth try is still due. Ticking for
     real through the day's slot times shows P's daytime slots that day
-    are 07:10 only (22:10 and 23:10 dropped, latest first).
+    are 06:30 only (17:10 and 19:10 dropped, latest first).
     (b): the same tries 1 to 3 on a fresh night, then, with the cap's
-    calls used up, try 4 ends ``budget`` with no call, and 07:10 is
+    calls used up, try 4 ends ``budget`` with no call, and 06:30 is
     dropped too (every recorded retry counts).
-    (c): one retry only -- try 1 fails, try 2 stores -- drops 23:10
-    alone, leaving 07:10 and 22:10.
+    (c): one retry only -- try 1 fails, try 2 stores -- drops 19:10
+    alone, leaving 06:30 and 17:10.
     (d): the round stores at try 1 (no retry, nothing dropped), then the
-    07:10 call itself fails and stays pending for its own retries; the
-    22:10 tick's enqueue, keyed on the same job, creates no second job --
-    the pending 07:10 try still occupies the key."""
+    06:30 call itself fails and stays pending for its own retries; the
+    17:10 tick's enqueue, keyed on the same job, creates no second job --
+    the pending 06:30 try still occupies the key."""
     from wxverify.collection.budget import set_source_cap
 
     # (a)
@@ -561,7 +561,7 @@ def test_rs8_meteoblue_slots_dropped_latest_first_and_budget_stops_a_try(
 
     # Tick for real through the day's three slot times, claiming and
     # running any job each tick creates.
-    for hour, minute in ((7, 10), (22, 10), (23, 10)):
+    for hour, minute in ((6, 30), (17, 10), (19, 10)):
         asyncio.run(
             tick(
                 db, clock, at=datetime(R.year, R.month, R.day, hour, minute, tzinfo=UTC)
@@ -575,8 +575,8 @@ def test_rs8_meteoblue_slots_dropped_latest_first_and_budget_stops_a_try(
         json.loads(r["payload"])["slot"]
         for r in _job_for_key(conn, f"fetch:{package_id}")
     )
-    assert slots == ["07:10"], (
-        f"at this assertion: correct = ['07:10'] (22:10/23:10 dropped), got = {slots!r}"
+    assert slots == ["06:30"], (
+        f"at this assertion: correct = ['06:30'] (17:10/19:10 dropped), got = {slots!r}"
     )
 
     # (b): the same tries 1-3, on a fresh night, then the cap's calls
@@ -635,8 +635,8 @@ def test_rs8_meteoblue_slots_dropped_latest_first_and_budget_stops_a_try(
     )
 
     # With every try (1 to 4) now recorded, the day's real slot ticks must
-    # drop 07:10 too -- no job is ever created for it.
-    for hour, minute in ((7, 10), (22, 10), (23, 10)):
+    # drop 06:30 too -- no job is ever created for it.
+    for hour, minute in ((6, 30), (17, 10), (19, 10)):
         asyncio.run(
             tick(
                 db2,
@@ -654,17 +654,17 @@ def test_rs8_meteoblue_slots_dropped_latest_first_and_budget_stops_a_try(
         for r in _job_for_key(conn2, f"fetch:{package2_id}")
     )
     assert slots_after_try4 == [], (
-        "at this assertion: correct = [] (07:10 dropped too),"
+        "at this assertion: correct = [] (06:30 dropped too),"
         f" got = {slots_after_try4!r}"
     )
     calls_after_daytime = standin2.calls.get("meteoblue", 0)
     assert calls_after_daytime == calls_after_try4, (
         "at this assertion: correct = no further adapter call"
-        f" (07:10 dropped), got ="
+        f" (06:30 dropped), got ="
         f" {calls_after_daytime - calls_after_try4} more call(s)"
     )
 
-    # (c): one retry only -- try 1 fails, try 2 stores -- drops 23:10
+    # (c): one retry only -- try 1 fails, try 2 stores -- drops 19:10
     # alone.
     db3, conn3, site3_id, _feed3_ids, standin3, clock3 = _night(
         tmp_path / "rs8c", monkeypatch, subscribe=()
@@ -675,8 +675,8 @@ def test_rs8_meteoblue_slots_dropped_latest_first_and_budget_stops_a_try(
         "meteoblue",
         ProviderHttpError(404),  # try 1: failed
         _reply("P", "multimodel", 0),  # try 2: stored (a retry; 1 slot dropped)
-        _reply("P", "multimodel", 7),  # the 07:10 daytime call
-        _reply("P", "multimodel", 22),  # the 22:10 daytime call
+        _reply("P", "multimodel", 6),  # the 06:30 daytime call
+        _reply("P", "multimodel", 17),  # the 17:10 daytime call
     )
 
     for minute in (10, 15):
@@ -693,7 +693,7 @@ def test_rs8_meteoblue_slots_dropped_latest_first_and_budget_stops_a_try(
     round_rows3 = _downloads(conn3, package3_id)
     assert round_rows3[-1]["outcome"] == "stored", "fixture sanity: try 2 must store"
 
-    for hour, minute in ((7, 10), (22, 10), (23, 10)):
+    for hour, minute in ((6, 30), (17, 10), (19, 10)):
         asyncio.run(
             tick(
                 db3,
@@ -709,15 +709,15 @@ def test_rs8_meteoblue_slots_dropped_latest_first_and_budget_stops_a_try(
         json.loads(r["payload"])["slot"]
         for r in _job_for_key(conn3, f"fetch:{package3_id}")
     )
-    assert slots3 == ["07:10", "22:10"], (
-        f"at this assertion: correct = ['07:10', '22:10'] (23:10 dropped,"
+    assert slots3 == ["06:30", "17:10"], (
+        f"at this assertion: correct = ['06:30', '17:10'] (19:10 dropped,"
         f" one retry), got = {slots3!r}"
     )
 
     # (d): the round stores at try 1 -- no retry, nothing dropped -- then
-    # the 07:10 call itself fails and stays pending for its own retries.
-    # The 22:10 tick's enqueue, keyed on the same job, creates no second
-    # job: the pending 07:10 try still occupies the key.
+    # the 06:30 call itself fails and stays pending for its own retries.
+    # The 17:10 tick's enqueue, keyed on the same job, creates no second
+    # job: the pending 06:30 try still occupies the key.
     db4, conn4, site4_id, _feed4_ids, standin4, clock4 = _night(
         tmp_path / "rs8d", monkeypatch, subscribe=()
     )
@@ -737,29 +737,29 @@ def test_rs8_meteoblue_slots_dropped_latest_first_and_budget_stops_a_try(
 
     standin4.program("meteoblue", ProviderConnectError())
     asyncio.run(
-        tick(db4, clock4, at=datetime(R.year, R.month, R.day, 7, 10, tzinfo=UTC))
+        tick(db4, clock4, at=datetime(R.year, R.month, R.day, 6, 30, tzinfo=UTC))
     )
-    job_0710 = claim_next_job(conn4)
-    assert job_0710 is not None, "07:10 slot was not enqueued"
-    asyncio.run(run_claimed_job(db4, job_0710, lane="main"))
+    job_0630 = claim_next_job(conn4)
+    assert job_0630 is not None, "06:30 slot was not enqueued"
+    asyncio.run(run_claimed_job(db4, job_0630, lane="main"))
     conn4.commit()
-    row_0710 = conn4.execute("SELECT * FROM jobs WHERE id=?", (job_0710.id,)).fetchone()
-    assert row_0710["status"] == "pending", (
+    row_0630 = conn4.execute("SELECT * FROM jobs WHERE id=?", (job_0630.id,)).fetchone()
+    assert row_0630["status"] == "pending", (
         "fixture sanity: a failed daytime try with retries left stays"
-        f" pending, got status={row_0710['status']!r}"
+        f" pending, got status={row_0630['status']!r}"
     )
 
     asyncio.run(
-        tick(db4, clock4, at=datetime(R.year, R.month, R.day, 22, 10, tzinfo=UTC))
+        tick(db4, clock4, at=datetime(R.year, R.month, R.day, 17, 10, tzinfo=UTC))
     )
     jobs_at_key = _job_for_key(conn4, f"fetch:{package4_id}")
     assert len(jobs_at_key) == 1, (
-        "at this assertion: correct = 1 (the 22:10 tick enqueues no second"
+        "at this assertion: correct = 1 (the 17:10 tick enqueues no second"
         f" job on the same key), got = {len(jobs_at_key)}"
     )
     slot_still = json.loads(jobs_at_key[0]["payload"])["slot"]
-    assert slot_still == "07:10", (
-        "at this assertion: correct = '07:10' (the pending retry keeps"
+    assert slot_still == "06:30", (
+        "at this assertion: correct = '06:30' (the pending retry keeps"
         f" its own slot label), got = {slot_still!r}"
     )
 
@@ -1579,17 +1579,21 @@ def test_dt5_the_package_uses_the_four_set_times(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """DT5: the meteoblue package, subscribed alone (no other feed). Over
-    two days, ticks at 06:10, 10:10, 11:10, 12:10 and 20:40 create no
-    package job (10:10, 11:10, 12:10 and 20:40 are the previous
-    release's call times, or times between the new ones: 06:10 is
-    before any slot, so none is due yet; a tick at 10:10, 11:10, 12:10
-    or 20:40 finds only 07:10 already fetched, nothing new); ticks at
-    00:10 (the round), 07:10, 22:10 and 23:10 each create exactly one.
-    After the 07:10 call, the package member's
-    ``forecast_scored.download_id`` is still the round's download id --
-    the day's first download, unaffected by the new call times
-    (``_setup_meteoblue`` in ``test_display_persistence.py`` shows a
-    package reply built the same way, with a scored member feed)."""
+    two days, ticks at 06:10, 07:10, 10:10, 11:10, 12:10, 20:40, 22:10
+    and 23:10 create no package job (06:10, 10:10, 11:10, 12:10 and
+    20:40 are the every-other-feed probe times; 07:10, 22:10 and
+    23:10 are the previous release's package call times; none of
+    them lands on a new call; 06:10 is before any slot, so none is
+    due yet; a tick at 07:10, 10:10, 11:10 or 12:10 finds only 06:30
+    already fetched, and a tick at 20:40, 22:10 or 23:10 finds all
+    three -- 06:30, 17:10 and 19:10 -- already fetched, nothing new
+    in either case); ticks at 00:10 (the round), 06:30, 17:10 and
+    19:10 each create exactly one. After the 06:30
+    call, the package member's ``forecast_scored.download_id`` is
+    still the round's download id -- the day's first download,
+    unaffected by the new call times (``_setup_meteoblue`` in
+    ``test_display_persistence.py`` shows a package reply built the
+    same way, with a scored member feed)."""
     db, conn, site_id, _feed_ids, standin, clock = _night(
         tmp_path, monkeypatch, subscribe=()
     )
@@ -1610,16 +1614,19 @@ def test_dt5_the_package_uses_the_four_set_times(
         )
 
     def _run_day(day: date) -> None:
-        for hour, minute in ((0, 10), (7, 10), (22, 10), (23, 10)):
+        for hour, minute in ((0, 10), (6, 30), (17, 10), (19, 10)):
             at = datetime(day.year, day.month, day.day, hour, minute, tzinfo=UTC)
             standin.program("meteoblue", _member_reply(at))
         for hour, minute in (
             (0, 10),
             (6, 10),
+            (6, 30),
             (7, 10),
             (10, 10),
             (11, 10),
             (12, 10),
+            (17, 10),
+            (19, 10),
             (20, 40),
             (22, 10),
             (23, 10),
@@ -1633,14 +1640,14 @@ def test_dt5_the_package_uses_the_four_set_times(
     _run_day(R)
     rows_day1 = _downloads(conn, package_id)
     slots_day1 = [row["slot"] for row in rows_day1]
-    assert slots_day1 == ["round", "07:10", "22:10", "23:10"], (
-        "at this assertion: correct = ['round', '07:10', '22:10', '23:10']"
+    assert slots_day1 == ["round", "06:30", "17:10", "19:10"], (
+        "at this assertion: correct = ['round', '06:30', '17:10', '19:10']"
         " (no job at 06:10/10:10/11:10/12:10/20:40), got ="
         f" {slots_day1!r}"
     )
     expected_started_day1 = [
         isoformat_utc(datetime(R.year, R.month, R.day, hour, minute, tzinfo=UTC))
-        for hour, minute in ((0, 10), (7, 10), (22, 10), (23, 10))
+        for hour, minute in ((0, 10), (6, 30), (17, 10), (19, 10))
     ]
     actual_started_day1 = [row["started_at"] for row in rows_day1]
     assert actual_started_day1 == expected_started_day1, (
@@ -1662,7 +1669,7 @@ def test_dt5_the_package_uses_the_four_set_times(
     }
     assert scored_download_ids == {round_download_id}, (
         "at this assertion: correct = a single download id, the round's"
-        f" ({round_download_id}) -- the 07:10 call's own scored rows"
+        f" ({round_download_id}) -- the 06:30 call's own scored rows"
         " still point at the day's first download, not at themselves,"
         f" got = {scored_download_ids!r}"
     )
@@ -1674,8 +1681,8 @@ def test_dt5_the_package_uses_the_four_set_times(
         row for row in _downloads(conn, package_id) if int(row["id"]) not in before_day2
     ]
     slots_day2 = [row["slot"] for row in rows_day2]
-    assert slots_day2 == ["round", "07:10", "22:10", "23:10"], (
-        "at this assertion: correct = ['round', '07:10', '22:10', '23:10']"
+    assert slots_day2 == ["round", "06:30", "17:10", "19:10"], (
+        "at this assertion: correct = ['round', '06:30', '17:10', '19:10']"
         " (no job at 06:10/10:10/11:10/12:10/20:40, the next day too), got ="
         f" {slots_day2!r}"
     )
@@ -1692,9 +1699,9 @@ def test_dt6_the_package_slots_on_clock_change_days(
     ``_round_start_utc`` and ``_package_daytime_slots`` are checked
     against UTC instants written by hand from Berlin's CET (+1, winter)
     and CEST (+2, summer) offsets, and a direct call to
-    ``enqueue_due_daytime_downloads`` one second before 07:10 local
-    enqueues nothing while at 07:10 local it enqueues one job labelled
-    ``'07:10'``."""
+    ``enqueue_due_daytime_downloads`` one second before 06:30 local
+    enqueues nothing while at 06:30 local it enqueues one job labelled
+    ``'06:30'``."""
     from tests.helpers import day_close_site
     from wxverify import config
     from wxverify.db.connection import close_db, init_db
@@ -1719,19 +1726,19 @@ def test_dt6_the_package_slots_on_clock_change_days(
         (
             date(2026, 3, 29),  # spring forward, local 02:00 -> 03:00
             datetime(2026, 3, 28, 23, 10, tzinfo=UTC),  # 00:10 local, CET +1
-            datetime(2026, 3, 29, 5, 10, tzinfo=UTC),  # 07:10 local, CEST +2
-            datetime(2026, 3, 29, 20, 10, tzinfo=UTC),  # 22:10 local, CEST +2
-            datetime(2026, 3, 29, 21, 10, tzinfo=UTC),  # 23:10 local, CEST +2
+            datetime(2026, 3, 29, 4, 30, tzinfo=UTC),  # 06:30 local, CEST +2
+            datetime(2026, 3, 29, 15, 10, tzinfo=UTC),  # 17:10 local, CEST +2
+            datetime(2026, 3, 29, 17, 10, tzinfo=UTC),  # 19:10 local, CEST +2
         ),
         (
             date(2026, 10, 25),  # autumn fall-back, local 03:00 -> 02:00
             datetime(2026, 10, 24, 22, 10, tzinfo=UTC),  # 00:10 local, CEST +2
-            datetime(2026, 10, 25, 6, 10, tzinfo=UTC),  # 07:10 local, CET +1
-            datetime(2026, 10, 25, 21, 10, tzinfo=UTC),  # 22:10 local, CET +1
-            datetime(2026, 10, 25, 22, 10, tzinfo=UTC),  # 23:10 local, CET +1
+            datetime(2026, 10, 25, 5, 30, tzinfo=UTC),  # 06:30 local, CET +1
+            datetime(2026, 10, 25, 16, 10, tzinfo=UTC),  # 17:10 local, CET +1
+            datetime(2026, 10, 25, 18, 10, tzinfo=UTC),  # 19:10 local, CET +1
         ),
     )
-    for local_date, round_utc, slot_0710, slot_2210, slot_2310 in cases:
+    for local_date, round_utc, slot_0630, slot_1710, slot_1910 in cases:
         day = schedule_day(conn, site_id=site_id, local_date=local_date)
         start = _round_start_utc(conn, day)
         assert start == round_utc, (
@@ -1740,32 +1747,32 @@ def test_dt6_the_package_slots_on_clock_change_days(
         )
         slots = _package_daytime_slots(day)
         expected_slots = [
-            ("07:10", slot_0710),
-            ("22:10", slot_2210),
-            ("23:10", slot_2310),
+            ("06:30", slot_0630),
+            ("17:10", slot_1710),
+            ("19:10", slot_1910),
         ]
         assert slots == expected_slots, (
             f"at this assertion ({local_date}): correct ="
             f" {expected_slots!r}, got = {slots!r}"
         )
 
-        enqueue_due_daytime_downloads(conn, now_utc=slot_0710 - timedelta(seconds=1))
+        enqueue_due_daytime_downloads(conn, now_utc=slot_0630 - timedelta(seconds=1))
         conn.commit()
         none_yet = _job_for_key(conn, f"fetch:{package_id}")
         assert none_yet == [], (
             f"at this assertion ({local_date}): correct = 0 (one second"
-            f" before 07:10 local, no slot is due yet), got = {len(none_yet)}"
+            f" before 06:30 local, no slot is due yet), got = {len(none_yet)}"
         )
 
-        enqueue_due_daytime_downloads(conn, now_utc=slot_0710)
+        enqueue_due_daytime_downloads(conn, now_utc=slot_0630)
         conn.commit()
         due = _job_for_key(conn, f"fetch:{package_id}")
         assert len(due) == 1, (
             f"at this assertion ({local_date}): correct = 1, got = {len(due)}"
         )
         label = json.loads(due[0]["payload"])["slot"]
-        assert label == "07:10", (
-            f"at this assertion ({local_date}): correct = '07:10', got = {label!r}"
+        assert label == "06:30", (
+            f"at this assertion ({local_date}): correct = '06:30', got = {label!r}"
         )
         conn.execute("DELETE FROM jobs WHERE id=?", (due[0]["id"],))
         conn.commit()
@@ -1774,19 +1781,20 @@ def test_dt6_the_package_slots_on_clock_change_days(
 def test_dt7_the_package_never_exceeds_the_daily_call_limit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """DT7: over 400 consecutive local dates in a west-of-UTC
-    clock-change zone (``America/New_York``, spanning its 2026
-    spring-forward on 2026-03-08 and fall-back on 2026-11-01), the round
-    plus the three set slots give at most 4 instants on any one UTC
-    calendar date, and the longest gap between consecutive instants is
-    exactly 15 hours -- 07:10 local to 22:10 local the same day. A clock
-    change never touches this gap: the 2am-local transition always
-    falls inside the 00:10-07:10 gap (shrinking or stretching it, never
-    past 15 hours), and never between 07:10 and 22:10, so that gap's UTC
-    length is the same on every date, changeover days included. Then, on
-    the seeded ``sources`` row, ``reserve_budget`` for 16,000 credits a
-    call passes four times and raises ``JobDeferred`` the fifth, with
-    ``api_budget`` left at 4 calls and 64,000 credits."""
+    """DT7: over 400 consecutive local dates in an east-of-UTC
+    clock-change zone (``Europe/Berlin``, DT6's), spanning both of
+    2026's changeovers (2026-03-29 spring-forward and 2026-10-25
+    fall-back), every UTC calendar date between the window's two edge
+    dates carries exactly 4 calls -- the three set calls of its own
+    local date plus the next local date's round, which falls on the
+    previous UTC date -- and none carries more. A changeover (02:00
+    to 03:00 local) always falls inside the 00:10-06:30 gap, so the
+    longest gap between consecutive calls is exactly 10 hours 40
+    minutes -- 06:30 local to 17:10 local the same day -- comfortably
+    under the 12-hour staleness limit. Then, on the seeded ``sources``
+    row, ``reserve_budget`` for 16,000 credits a call passes four
+    times and raises ``JobDeferred`` the fifth, with ``api_budget``
+    left at 4 calls and 64,000 credits."""
     from collections import defaultdict
 
     from wxverify import config
@@ -1802,7 +1810,7 @@ def test_dt7_the_package_never_exceeds_the_daily_call_limit(
     conn = db._conn  # noqa: SLF001
 
     site_id = asof_make_site(conn, "dt7-site")
-    conn.execute("UPDATE sites SET timezone='America/New_York' WHERE id=?", (site_id,))
+    conn.execute("UPDATE sites SET timezone='Europe/Berlin' WHERE id=?", (site_id,))
     ensure_site_generation(conn, site_id)
     conn.commit()
 
@@ -1819,24 +1827,33 @@ def test_dt7_the_package_never_exceeds_the_daily_call_limit(
         for instant in instants:
             per_utc_date[instant.date()].append(instant)
 
-    max_count = max(len(v) for v in per_utc_date.values())
+    dates = sorted(per_utc_date)
+    counts = {d: len(per_utc_date[d]) for d in dates}
+    max_count = max(counts.values())
     assert max_count <= 4, (
-        "at this assertion: correct = at most 4 instants on any one UTC"
-        f" date, got = {max_count}"
+        "at this assertion: correct = at most 4 calls on any one UTC date"
+        f" (the cap), got = {max_count} on"
+        f" {[d.isoformat() for d in dates if counts[d] > 4]}"
     )
-    assert any(len(v) == 4 for v in per_utc_date.values()), (
-        "fixture sanity: at least one UTC date must carry all four calls"
+    inner = {counts[d] for d in dates[1:-1]}
+    assert inner == {4}, (
+        "at this assertion: correct = exactly 4 calls on every UTC date"
+        f" between the window's two edge dates, got = {sorted(inner)}"
     )
 
     all_instants = sorted(i for v in per_utc_date.values() for i in v)
     gaps = [b - a for a, b in zip(all_instants, all_instants[1:], strict=False)]
     max_gap = max(gaps)
-    # Every day carries this same gap (07:10 to 22:10 local), and a
+    # Every day carries this same gap (06:30 to 17:10 local), and a
     # clock change never touches it (the docstring above), so the
     # 400-date maximum is this exact value, not merely bounded by it.
-    assert max_gap == timedelta(hours=15), (
-        "at this assertion: correct = exactly 15 hours (07:10 to 22:10"
-        f" local, the trial's longest link), got = {max_gap}"
+    assert max_gap == timedelta(hours=10, minutes=40), (
+        "at this assertion: correct = exactly 10 hours 40 minutes (06:30"
+        f" to 17:10 local, the trial's longest link), got = {max_gap}"
+    )
+    assert max_gap < timedelta(hours=12), (
+        "at this assertion: correct = under the 12-hour staleness limit,"
+        f" got = {max_gap}"
     )
 
     for _ in range(4):
@@ -1871,10 +1888,10 @@ def test_dt8_the_packages_interval_no_longer_moves_its_calls(
         "UPDATE feeds SET fetch_interval_minutes=720 WHERE id=?", (package_id,)
     )
     conn.commit()
-    for hour in (0, 7, 22, 23):
+    for hour in (0, 6, 17, 19):
         standin.program("meteoblue", _reply("P", "multimodel", hour))
 
-    for hour, minute in ((0, 10), (7, 10), (22, 10), (23, 10)):
+    for hour, minute in ((0, 10), (6, 30), (17, 10), (19, 10)):
         asyncio.run(
             tick(
                 db,
@@ -1888,8 +1905,8 @@ def test_dt8_the_packages_interval_no_longer_moves_its_calls(
 
     rows = _downloads(conn, package_id)
     slots = [row["slot"] for row in rows]
-    assert slots == ["round", "07:10", "22:10", "23:10"], (
-        "at this assertion: correct = ['round', '07:10', '22:10', '23:10']"
+    assert slots == ["round", "06:30", "17:10", "19:10"], (
+        "at this assertion: correct = ['round', '06:30', '17:10', '19:10']"
         " (the package's own 720-minute interval does not move its"
         f" calls), got = {slots!r}"
     )
