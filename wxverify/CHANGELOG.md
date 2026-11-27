@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.16.27
+
+Meteoblue's daytime calls move to 06:30, 17:10 and 19:10 site time
+(they were 07:10, 22:10 and 23:10). The scoring round at the default
+00:10 is unchanged. Still four calls a day. This is a short test of
+how soon after each run the earliest models are published. The
+longest gap between calls is now 10 hours 40 minutes, from 06:30 to
+17:10, so the package no longer reads as stale between calls.
+Upgrading from 0.16.26: install between 00:40 and 07:10 or between
+17:10 and 23:10 site time. Installed between 07:10 and 17:10 or
+between 23:10 and midnight, the add-on makes up the latest call time
+already passed that day, which is a fifth meteoblue call in that UTC
+day, and the daily call budget then refuses the next 00:10 scoring
+round once.
+
 ## 0.16.26
 
 Meteoblue's daytime calls move to 07:10, 22:10 and 23:10 site time
