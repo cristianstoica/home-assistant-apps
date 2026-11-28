@@ -1065,15 +1065,18 @@ With the default cadences, each enabled site makes:
   shifts over time. ICON-EU covers Europe only and is on by default because the
   add-on's defaults are set for Europe; for a site outside Europe, switch it off
   for that site on the Sites page, under Feed Subscriptions.
-- Meteoblue: one multimodel package call at each of four set site times: the
-  scoring round (`00:10` by default), then `06:30`, `17:10` and `19:10`, or `4`
-  calls per enabled site per day. The times are set in the code. The feed's
-  interval no longer moves these calls; it still decides when the feed reads as
-  stale and how long a failed call waits before retrying. The current package
-  costs `16000` credits per call. These times are a short test of how soon
-  after each run the earliest models are published. The longest gap between
-  calls, from `06:30` to `17:10`, is under the `12`-hour staleness limit, so the
-  package does not read as stale between calls.
+- Meteoblue: one multimodel package call at the scoring round (`00:10` site
+  time by default) and at each of three set UTC times, `04:30`, `15:10` and
+  `17:10`, or `4` calls per enabled site per UTC day. The times are set in the
+  code. Because they are UTC times, their site times move an hour at each clock
+  change. A time that falls before `05:30` site time is skipped that day. The
+  feed's interval no longer moves these calls; it still decides when the feed
+  reads as stale and how long a failed call waits before retrying. The current
+  package costs `16000` credits per call. These times are a short test of how
+  soon after each run the earliest models are published. Where no time is
+  skipped, the longest gap between the set times, from `17:10` to `04:30` UTC,
+  is under the `12`-hour staleness limit, so the package does not read as stale
+  between calls.
 
 The run a forward Open-Meteo forecast is labelled with, and the time it is
 recorded as issued, are estimated from the time of the fetch: the add-on

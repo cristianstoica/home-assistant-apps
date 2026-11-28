@@ -44,11 +44,34 @@ from wxverify.db.switch import ensure_site_generation
 from wxverify.monitor import FAILED_JOB_AGE_HOURS, FAILED_SCOPES_SQL
 from wxverify.worker.processor import run_claimed_job
 from wxverify.worker.round import (
+    METEOBLUE_DAYTIME_UTC_TIMES,
     round_state,
     schedule_day,
 )
 
 R = STANDARD_NIGHT_R  # 2024-06-11 (the standard night: R = D + 1)
+
+# Two UTC-times tuples patched onto ``METEOBLUE_DAYTIME_UTC_TIMES``, so a
+# test's ticks and labels stay fixed when the shipped times change.
+# ``_ZONE_TIMES`` is the zone-mapping tuple (equal to the shipped
+# placeholder, but patched explicitly so these tests do not depend on
+# that coincidence).
+# ``_NIGHT_TIMES`` keeps the standard night's (a UTC site) pre-existing
+# ticks and labels: under the shipped/``_ZONE_TIMES`` placeholder, a UTC
+# site's 04:30Z slot falls before the 05:30 site-time limit and is
+# dropped, which these older tests do not exercise.
+_ZONE_TIMES = ((4, 30), (15, 10), (17, 10))
+_NIGHT_TIMES = ((6, 30), (17, 10), (19, 10))
+
+
+def test_tu1_the_shipped_constant_is_the_placeholder_utc_times() -> None:
+    """TU1: the shipped ``METEOBLUE_DAYTIME_UTC_TIMES`` equals the
+    placeholder UTC times, 04:30, 15:10 and 17:10. When the times
+    change, this is the only test literal to update."""
+    assert METEOBLUE_DAYTIME_UTC_TIMES == ((4, 30), (15, 10), (17, 10)), (
+        "at this assertion: correct = ((4, 30), (15, 10), (17, 10)),"
+        f" got = {METEOBLUE_DAYTIME_UTC_TIMES!r}"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -531,6 +554,10 @@ def test_rs8_meteoblue_slots_dropped_latest_first_and_budget_stops_a_try(
     17:10 tick's enqueue, keyed on the same job, creates no second job --
     the pending 06:30 try still occupies the key."""
     from wxverify.collection.budget import set_source_cap
+
+    monkeypatch.setattr(
+        "wxverify.worker.round.METEOBLUE_DAYTIME_UTC_TIMES", _NIGHT_TIMES
+    )
 
     # (a)
     db, conn, site_id, _feed_ids, standin, clock = _night(
@@ -1578,22 +1605,27 @@ def test_dt4_an_unreadable_interval_skips_the_feed_not_the_others(
 def test_dt5_the_package_uses_the_four_set_times(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """DT5: the meteoblue package, subscribed alone (no other feed). Over
-    two days, ticks at 06:10, 07:10, 10:10, 11:10, 12:10, 20:40, 22:10
-    and 23:10 create no package job (06:10, 10:10, 11:10, 12:10 and
-    20:40 are the every-other-feed probe times; 07:10, 22:10 and
-    23:10 are the previous release's package call times; none of
-    them lands on a new call; 06:10 is before any slot, so none is
-    due yet; a tick at 07:10, 10:10, 11:10 or 12:10 finds only 06:30
-    already fetched, and a tick at 20:40, 22:10 or 23:10 finds all
-    three -- 06:30, 17:10 and 19:10 -- already fetched, nothing new
-    in either case); ticks at 00:10 (the round), 06:30, 17:10 and
-    19:10 each create exactly one. After the 06:30
-    call, the package member's ``forecast_scored.download_id`` is
-    still the round's download id -- the day's first download,
+    """DT5/TU7: the meteoblue package, subscribed alone (no other
+    feed), under ``METEOBLUE_DAYTIME_UTC_TIMES`` patched to
+    ``_NIGHT_TIMES`` (the standard night's site is UTC, so this keeps
+    the test's ticks and labels unchanged from the shipped constant's
+    old site-time values). Over two days, ticks at 06:10, 07:10,
+    10:10, 11:10, 12:10, 20:40, 22:10 and 23:10 create no package job
+    (06:10 is before any slot, so none is due yet; 07:10, 10:10,
+    11:10, 12:10, 20:40, 22:10 and 23:10 are earlier releases' package
+    times; none of them lands on a new call: a tick at 07:10, 10:10,
+    11:10 or 12:10 finds only 06:30 already fetched, and a tick at
+    20:40, 22:10 or 23:10 finds all three -- 06:30, 17:10 and 19:10 --
+    already fetched, nothing new in either case); ticks at 00:10 (the
+    round), 06:30, 17:10 and 19:10 each create exactly one. After the
+    06:30 call, the package member's ``forecast_scored.download_id``
+    is still the round's download id -- the day's first download,
     unaffected by the new call times (``_setup_meteoblue`` in
     ``test_display_persistence.py`` shows a package reply built the
     same way, with a scored member feed)."""
+    monkeypatch.setattr(
+        "wxverify.worker.round.METEOBLUE_DAYTIME_UTC_TIMES", _NIGHT_TIMES
+    )
     db, conn, site_id, _feed_ids, standin, clock = _night(
         tmp_path, monkeypatch, subscribe=()
     )
@@ -1642,8 +1674,8 @@ def test_dt5_the_package_uses_the_four_set_times(
     slots_day1 = [row["slot"] for row in rows_day1]
     assert slots_day1 == ["round", "06:30", "17:10", "19:10"], (
         "at this assertion: correct = ['round', '06:30', '17:10', '19:10']"
-        " (no job at 06:10/10:10/11:10/12:10/20:40), got ="
-        f" {slots_day1!r}"
+        " (no job at 06:10/07:10/10:10/11:10/12:10/20:40/22:10/23:10),"
+        f" got = {slots_day1!r}"
     )
     expected_started_day1 = [
         isoformat_utc(datetime(R.year, R.month, R.day, hour, minute, tzinfo=UTC))
@@ -1683,25 +1715,32 @@ def test_dt5_the_package_uses_the_four_set_times(
     slots_day2 = [row["slot"] for row in rows_day2]
     assert slots_day2 == ["round", "06:30", "17:10", "19:10"], (
         "at this assertion: correct = ['round', '06:30', '17:10', '19:10']"
-        " (no job at 06:10/10:10/11:10/12:10/20:40, the next day too), got ="
-        f" {slots_day2!r}"
+        " (no job at 06:10/07:10/10:10/11:10/12:10/20:40/22:10/23:10,"
+        f" the next day too), got = {slots_day2!r}"
     )
 
 
 def test_dt6_the_package_slots_on_clock_change_days(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """DT6: Europe/Berlin -- the clock-change zone
+    """DT6/TU2: Europe/Berlin -- the clock-change zone
     ``test_forecast_extrema_coverage.py`` already uses for its spring
     (2026-03-29, a 23-hour local day) and autumn (2026-10-25, a 25-hour
     local day) cases -- made with ``day_close_site(conn,
-    timezone=..., with_records=True)`` as RS7 does. On each date,
-    ``_round_start_utc`` and ``_package_daytime_slots`` are checked
-    against UTC instants written by hand from Berlin's CET (+1, winter)
-    and CEST (+2, summer) offsets, and a direct call to
-    ``enqueue_due_daytime_downloads`` one second before 06:30 local
-    enqueues nothing while at 06:30 local it enqueues one job labelled
-    ``'06:30'``."""
+    timezone=..., with_records=True)`` as RS7 does -- plus a winter
+    date (2026-01-15) and a summer date (2026-07-15).
+    ``METEOBLUE_DAYTIME_UTC_TIMES`` is patched to ``_ZONE_TIMES`` for
+    the test. On each date, ``_round_start_utc`` and
+    ``_package_daytime_slots`` are checked against UTC instants written
+    by hand from Berlin's CET (+1, winter) and CEST (+2, summer)
+    offsets: each date's three slots are 04:30Z, 15:10Z and 17:10Z of
+    that date, labelled 05:30/16:10/18:10 in winter (01-15, 10-25) and
+    06:30/17:10/19:10 in summer (03-29, 07-15). The 05:30 slot on
+    01-15 sits exactly on the 05:30 site-time limit, so this pins
+    ``>=`` there. A direct call to ``enqueue_due_daytime_downloads``
+    one second before each date's first slot enqueues nothing, while
+    at the first slot it enqueues one job labelled with that slot's
+    label."""
     from tests.helpers import day_close_site
     from wxverify import config
     from wxverify.db.connection import close_db, init_db
@@ -1709,6 +1748,10 @@ def test_dt6_the_package_slots_on_clock_change_days(
         _package_daytime_slots,
         _round_start_utc,
         enqueue_due_daytime_downloads,
+    )
+
+    monkeypatch.setattr(
+        "wxverify.worker.round.METEOBLUE_DAYTIME_UTC_TIMES", _ZONE_TIMES
     )
 
     close_db()
@@ -1724,21 +1767,35 @@ def test_dt6_the_package_slots_on_clock_change_days(
 
     cases = (
         (
+            date(2026, 1, 15),  # winter, CET +1
+            datetime(2026, 1, 14, 23, 10, tzinfo=UTC),  # 00:10 local
+            ("05:30", datetime(2026, 1, 15, 4, 30, tzinfo=UTC)),
+            ("16:10", datetime(2026, 1, 15, 15, 10, tzinfo=UTC)),
+            ("18:10", datetime(2026, 1, 15, 17, 10, tzinfo=UTC)),
+        ),
+        (
             date(2026, 3, 29),  # spring forward, local 02:00 -> 03:00
             datetime(2026, 3, 28, 23, 10, tzinfo=UTC),  # 00:10 local, CET +1
-            datetime(2026, 3, 29, 4, 30, tzinfo=UTC),  # 06:30 local, CEST +2
-            datetime(2026, 3, 29, 15, 10, tzinfo=UTC),  # 17:10 local, CEST +2
-            datetime(2026, 3, 29, 17, 10, tzinfo=UTC),  # 19:10 local, CEST +2
+            ("06:30", datetime(2026, 3, 29, 4, 30, tzinfo=UTC)),  # CEST +2
+            ("17:10", datetime(2026, 3, 29, 15, 10, tzinfo=UTC)),
+            ("19:10", datetime(2026, 3, 29, 17, 10, tzinfo=UTC)),
+        ),
+        (
+            date(2026, 7, 15),  # summer, CEST +2
+            datetime(2026, 7, 14, 22, 10, tzinfo=UTC),  # 00:10 local
+            ("06:30", datetime(2026, 7, 15, 4, 30, tzinfo=UTC)),
+            ("17:10", datetime(2026, 7, 15, 15, 10, tzinfo=UTC)),
+            ("19:10", datetime(2026, 7, 15, 17, 10, tzinfo=UTC)),
         ),
         (
             date(2026, 10, 25),  # autumn fall-back, local 03:00 -> 02:00
             datetime(2026, 10, 24, 22, 10, tzinfo=UTC),  # 00:10 local, CEST +2
-            datetime(2026, 10, 25, 5, 30, tzinfo=UTC),  # 06:30 local, CET +1
-            datetime(2026, 10, 25, 16, 10, tzinfo=UTC),  # 17:10 local, CET +1
-            datetime(2026, 10, 25, 18, 10, tzinfo=UTC),  # 19:10 local, CET +1
+            ("05:30", datetime(2026, 10, 25, 4, 30, tzinfo=UTC)),  # CET +1
+            ("16:10", datetime(2026, 10, 25, 15, 10, tzinfo=UTC)),
+            ("18:10", datetime(2026, 10, 25, 17, 10, tzinfo=UTC)),
         ),
     )
-    for local_date, round_utc, slot_0630, slot_1710, slot_1910 in cases:
+    for local_date, round_utc, slot_a, slot_b, slot_c in cases:
         day = schedule_day(conn, site_id=site_id, local_date=local_date)
         start = _round_start_utc(conn, day)
         assert start == round_utc, (
@@ -1746,52 +1803,229 @@ def test_dt6_the_package_slots_on_clock_change_days(
             f" {round_utc.isoformat()}, got = {start}"
         )
         slots = _package_daytime_slots(day)
-        expected_slots = [
-            ("06:30", slot_0630),
-            ("17:10", slot_1710),
-            ("19:10", slot_1910),
-        ]
+        expected_slots = [slot_a, slot_b, slot_c]
         assert slots == expected_slots, (
             f"at this assertion ({local_date}): correct ="
             f" {expected_slots!r}, got = {slots!r}"
         )
 
-        enqueue_due_daytime_downloads(conn, now_utc=slot_0630 - timedelta(seconds=1))
+        first_label, first_instant = slot_a
+        enqueue_due_daytime_downloads(
+            conn, now_utc=first_instant - timedelta(seconds=1)
+        )
         conn.commit()
         none_yet = _job_for_key(conn, f"fetch:{package_id}")
         assert none_yet == [], (
             f"at this assertion ({local_date}): correct = 0 (one second"
-            f" before 06:30 local, no slot is due yet), got = {len(none_yet)}"
+            f" before {first_label} local, no slot is due yet), got ="
+            f" {len(none_yet)}"
         )
 
-        enqueue_due_daytime_downloads(conn, now_utc=slot_0630)
+        enqueue_due_daytime_downloads(conn, now_utc=first_instant)
         conn.commit()
         due = _job_for_key(conn, f"fetch:{package_id}")
         assert len(due) == 1, (
             f"at this assertion ({local_date}): correct = 1, got = {len(due)}"
         )
         label = json.loads(due[0]["payload"])["slot"]
-        assert label == "06:30", (
-            f"at this assertion ({local_date}): correct = '06:30', got = {label!r}"
+        assert label == first_label, (
+            f"at this assertion ({local_date}): correct = {first_label!r},"
+            f" got = {label!r}"
         )
         conn.execute("DELETE FROM jobs WHERE id=?", (due[0]["id"],))
         conn.commit()
 
 
+def test_tu3_a_far_east_zone_can_take_a_previous_utc_dates_slot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """TU3: ``Etc/GMT-14`` (UTC+14) on 2026-01-15, with
+    ``METEOBLUE_DAYTIME_UTC_TIMES`` patched to ``_ZONE_TIMES``. Pins
+    the previous-UTC-date case (01-14's 17:10Z UTC time becomes this
+    day's 07:10 local slot), the 05:30 limit (01-14's 15:10Z UTC time
+    is 05:10 site time and is dropped) and the sort by instant (01-14's
+    17:10Z instant sorts before 01-15's own 04:30Z instant)."""
+    from tests.helpers import day_close_site
+    from wxverify import config
+    from wxverify.db.connection import close_db, init_db
+    from wxverify.worker.round import _package_daytime_slots
+
+    monkeypatch.setattr(
+        "wxverify.worker.round.METEOBLUE_DAYTIME_UTC_TIMES", _ZONE_TIMES
+    )
+
+    close_db()
+    db_path = tmp_path / "tu3.db"
+    config.db_path = str(db_path)
+    db = init_db(str(db_path))
+    conn = db._conn  # noqa: SLF001
+
+    site_id = day_close_site(conn, timezone="Etc/GMT-14", with_records=True)
+    conn.commit()
+
+    day = schedule_day(conn, site_id=site_id, local_date=date(2026, 1, 15))
+    slots = _package_daytime_slots(day)
+    expected = [
+        ("07:10", datetime(2026, 1, 14, 17, 10, tzinfo=UTC)),
+        ("18:30", datetime(2026, 1, 15, 4, 30, tzinfo=UTC)),
+    ]
+    assert slots == expected, (
+        f"at this assertion: correct = {expected!r}, got = {slots!r}"
+    )
+
+
+def test_tu4_a_far_west_zone_can_take_a_next_utc_dates_slot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """TU4: ``Etc/GMT+12`` (UTC-12) on 2026-01-15, with
+    ``METEOBLUE_DAYTIME_UTC_TIMES`` patched to ``_ZONE_TIMES``. Pins
+    the next-UTC-date case: 01-16's 04:30Z UTC time becomes this day's
+    16:30 local slot, while 01-16's 15:10Z and 17:10Z UTC times fall
+    outside the day's stored bounds, and 01-15's own 15:10Z and 17:10Z
+    UTC times are 03:10 and 05:10 site time and are dropped (before
+    05:30)."""
+    from tests.helpers import day_close_site
+    from wxverify import config
+    from wxverify.db.connection import close_db, init_db
+    from wxverify.worker.round import _package_daytime_slots
+
+    monkeypatch.setattr(
+        "wxverify.worker.round.METEOBLUE_DAYTIME_UTC_TIMES", _ZONE_TIMES
+    )
+
+    close_db()
+    db_path = tmp_path / "tu4.db"
+    config.db_path = str(db_path)
+    db = init_db(str(db_path))
+    conn = db._conn  # noqa: SLF001
+
+    site_id = day_close_site(conn, timezone="Etc/GMT+12", with_records=True)
+    conn.commit()
+
+    day = schedule_day(conn, site_id=site_id, local_date=date(2026, 1, 15))
+    slots = _package_daytime_slots(day)
+    expected = [("16:30", datetime(2026, 1, 16, 4, 30, tzinfo=UTC))]
+    assert slots == expected, (
+        f"at this assertion: correct = {expected!r}, got = {slots!r}"
+    )
+
+
+def test_tu6_an_install_mid_day_reads_the_old_releases_rows_as_covering(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """TU6: the upgrade day. Europe/Berlin on 2026-07-15, where
+    ``_ZONE_TIMES``'s labels (06:30/17:10/19:10, CEST +2) equal
+    0.16.27's own site-time labels, DT6's setup. Two
+    ``forecast_downloads`` rows dated 07-15 stand for the calls an
+    earlier release already made before the install: ``'06:30'``
+    started at 04:30Z and ``'17:10'`` started at 15:10Z (an existing
+    INSERT, copied, after reading the table's NOT NULL columns). A
+    direct call to ``enqueue_due_daytime_downloads`` at 15:30Z (after
+    both those slots, before 19:10's) creates no job -- both slots due
+    by then already carry a covering row. At 17:10Z (19:10's own
+    instant) it creates exactly one job, labelled ``'19:10'``."""
+    from tests.helpers import day_close_site
+    from wxverify import config
+    from wxverify.db.connection import close_db, init_db
+    from wxverify.worker.round import enqueue_due_daytime_downloads
+
+    monkeypatch.setattr(
+        "wxverify.worker.round.METEOBLUE_DAYTIME_UTC_TIMES", _ZONE_TIMES
+    )
+
+    close_db()
+    db_path = tmp_path / "tu6.db"
+    config.db_path = str(db_path)
+    db = init_db(str(db_path))
+    conn = db._conn  # noqa: SLF001
+
+    site_id = day_close_site(conn, timezone="Europe/Berlin", with_records=True)
+    package_id = subscribe_meteoblue_package(conn, site_id)
+    _exclude_seeded_feeds_from_the_round(conn)
+    conn.commit()
+
+    not_null_columns = {
+        row["name"]
+        for row in conn.execute("PRAGMA table_info(forecast_downloads)")
+        if row["notnull"] and row["dflt_value"] is None and row["name"] != "id"
+    }
+    insert_columns = {
+        "site_id",
+        "feed_id",
+        "local_date",
+        "slot",
+        "started_at",
+        "ended_at",
+        "outcome",
+        "usable",
+        "inserted",
+        "labels",
+    }
+    assert not_null_columns <= insert_columns, (
+        "fixture sanity: a NOT NULL column with no default is missing"
+        f" from the INSERT, got un-covered = {not_null_columns - insert_columns!r}"
+    )
+
+    for label, started_at in (
+        ("06:30", datetime(2026, 7, 15, 4, 30, tzinfo=UTC)),
+        ("17:10", datetime(2026, 7, 15, 15, 10, tzinfo=UTC)),
+    ):
+        conn.execute(
+            "INSERT INTO forecast_downloads"
+            " (site_id, feed_id, local_date, slot, started_at, ended_at,"
+            "  outcome, usable, inserted, labels)"
+            " VALUES (?, ?, ?, ?, ?, ?, 'stored', 1, 1, '{}')",
+            (
+                site_id,
+                package_id,
+                date(2026, 7, 15).isoformat(),
+                label,
+                isoformat_utc(started_at),
+                isoformat_utc(started_at + timedelta(seconds=1)),
+            ),
+        )
+    conn.commit()
+
+    enqueue_due_daytime_downloads(
+        conn, now_utc=datetime(2026, 7, 15, 15, 30, tzinfo=UTC)
+    )
+    conn.commit()
+    none_yet = _job_for_key(conn, f"fetch:{package_id}")
+    assert none_yet == [], (
+        "at this assertion: correct = 0 (both due slots already carry a"
+        f" covering row), got = {len(none_yet)}"
+    )
+
+    enqueue_due_daytime_downloads(
+        conn, now_utc=datetime(2026, 7, 15, 17, 10, tzinfo=UTC)
+    )
+    conn.commit()
+    due = _job_for_key(conn, f"fetch:{package_id}")
+    assert len(due) == 1, f"at this assertion: correct = 1, got = {len(due)}"
+    label = json.loads(due[0]["payload"])["slot"]
+    assert label == "19:10", f"at this assertion: correct = '19:10', got = {label!r}"
+
+
 def test_dt7_the_package_never_exceeds_the_daily_call_limit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """DT7: over 400 consecutive local dates in an east-of-UTC
-    clock-change zone (``Europe/Berlin``, DT6's), spanning both of
-    2026's changeovers (2026-03-29 spring-forward and 2026-10-25
-    fall-back), every UTC calendar date between the window's two edge
-    dates carries exactly 4 calls -- the three set calls of its own
-    local date plus the next local date's round, which falls on the
-    previous UTC date -- and none carries more. A changeover (02:00
-    to 03:00 local) always falls inside the 00:10-06:30 gap, so the
-    longest gap between consecutive calls is exactly 10 hours 40
-    minutes -- 06:30 local to 17:10 local the same day -- comfortably
-    under the 12-hour staleness limit. Then, on the seeded ``sources``
+    """DT7/TU5: over 400 consecutive local dates from 2026-01-01.
+    (a) ``Europe/Berlin`` with ``METEOBLUE_DAYTIME_UTC_TIMES`` patched
+    to ``_ZONE_TIMES``, spanning both of 2026's changeovers
+    (2026-03-29 spring-forward and 2026-10-25 fall-back): every UTC
+    calendar date between the window's two edge dates carries exactly
+    4 calls -- the three set calls of its own local date plus the next
+    local date's round, which falls on the previous UTC date -- and
+    none carries more; every slot's instant comes after its own day's
+    round; a changeover (02:00 to 03:00 local) always falls inside the
+    gap from the round to the 04:30Z call, so the longest gap between
+    consecutive calls is exactly 10 hours 40 minutes -- 04:30Z to
+    15:10Z the same day (05:30 to 16:10 local in winter, 06:30 to
+    17:10 in summer) -- comfortably under the 12-hour staleness
+    limit. (b) the
+    shipped constant (unpatched), in ``Europe/Berlin``, ``Etc/GMT-14``
+    and ``Etc/GMT+12``: 4 or fewer calls on every UTC date, and every
+    slot after its own day's round. Then, on the seeded ``sources``
     row, ``reserve_budget`` for 16,000 credits a call passes four
     times and raises ``JobDeferred`` the fifth, with ``api_budget``
     left at 4 calls and 64,000 credits."""
@@ -1809,52 +2043,83 @@ def test_dt7_the_package_never_exceeds_the_daily_call_limit(
     db = init_db(str(db_path))
     conn = db._conn  # noqa: SLF001
 
-    site_id = asof_make_site(conn, "dt7-site")
-    conn.execute("UPDATE sites SET timezone='Europe/Berlin' WHERE id=?", (site_id,))
-    ensure_site_generation(conn, site_id)
-    conn.commit()
-
     start = date(2026, 1, 1)
-    per_utc_date: dict[date, list[datetime]] = defaultdict(list)
-    for offset in range(400):
-        local_date = start + timedelta(days=offset)
-        day = schedule_day(conn, site_id=site_id, local_date=local_date)
-        instants = []
-        round_instant = _round_start_utc(conn, day)
-        if round_instant is not None:
-            instants.append(round_instant)
-        instants.extend(instant for _label, instant in _package_daytime_slots(day))
-        for instant in instants:
-            per_utc_date[instant.date()].append(instant)
 
-    dates = sorted(per_utc_date)
-    counts = {d: len(per_utc_date[d]) for d in dates}
-    max_count = max(counts.values())
-    assert max_count <= 4, (
-        "at this assertion: correct = at most 4 calls on any one UTC date"
-        f" (the cap), got = {max_count} on"
-        f" {[d.isoformat() for d in dates if counts[d] > 4]}"
-    )
-    inner = {counts[d] for d in dates[1:-1]}
-    assert inner == {4}, (
-        "at this assertion: correct = exactly 4 calls on every UTC date"
-        f" between the window's two edge dates, got = {sorted(inner)}"
-    )
+    def _check_zone(
+        timezone: str,
+        site_label: str,
+        *,
+        require_exactly_four: bool,
+        check_gap: bool,
+    ) -> None:
+        site_id = asof_make_site(conn, site_label)
+        conn.execute("UPDATE sites SET timezone=? WHERE id=?", (timezone, site_id))
+        ensure_site_generation(conn, site_id)
+        conn.commit()
 
-    all_instants = sorted(i for v in per_utc_date.values() for i in v)
-    gaps = [b - a for a, b in zip(all_instants, all_instants[1:], strict=False)]
-    max_gap = max(gaps)
-    # Every day carries this same gap (06:30 to 17:10 local), and a
-    # clock change never touches it (the docstring above), so the
-    # 400-date maximum is this exact value, not merely bounded by it.
-    assert max_gap == timedelta(hours=10, minutes=40), (
-        "at this assertion: correct = exactly 10 hours 40 minutes (06:30"
-        f" to 17:10 local, the trial's longest link), got = {max_gap}"
+        per_utc_date: dict[date, list[datetime]] = defaultdict(list)
+        for offset in range(400):
+            local_date = start + timedelta(days=offset)
+            day = schedule_day(conn, site_id=site_id, local_date=local_date)
+            round_instant = _round_start_utc(conn, day)
+            if round_instant is not None:
+                per_utc_date[round_instant.date()].append(round_instant)
+            for label, instant in _package_daytime_slots(day):
+                assert round_instant is None or instant > round_instant, (
+                    f"at this assertion ({timezone}, {local_date}, {label}):"
+                    " correct = after the day's round"
+                    f" ({round_instant}), got = {instant}"
+                )
+                per_utc_date[instant.date()].append(instant)
+
+        dates = sorted(per_utc_date)
+        counts = {d: len(per_utc_date[d]) for d in dates}
+        max_count = max(counts.values())
+        assert max_count <= 4, (
+            f"at this assertion ({timezone}): correct = at most 4 calls on"
+            f" any one UTC date (the cap), got = {max_count} on"
+            f" {[d.isoformat() for d in dates if counts[d] > 4]}"
+        )
+        if require_exactly_four:
+            inner = {counts[d] for d in dates[1:-1]}
+            assert inner == {4}, (
+                f"at this assertion ({timezone}): correct = exactly 4"
+                " calls on every UTC date between the window's two edge"
+                f" dates, got = {sorted(inner)}"
+            )
+        if check_gap:
+            all_instants = sorted(i for v in per_utc_date.values() for i in v)
+            gaps = [b - a for a, b in zip(all_instants, all_instants[1:], strict=False)]
+            max_gap = max(gaps)
+            # Every day carries this same gap (04:30Z to 15:10Z), and
+            # a clock change never touches it (the docstring above), so
+            # the 400-date maximum is this exact value, not merely
+            # bounded by it.
+            assert max_gap == timedelta(hours=10, minutes=40), (
+                "at this assertion: correct = exactly 10 hours 40 minutes"
+                " (04:30Z to 15:10Z, the trial's longest link), got ="
+                f" {max_gap}"
+            )
+            assert max_gap < timedelta(hours=12), (
+                "at this assertion: correct = under the 12-hour staleness"
+                f" limit, got = {max_gap}"
+            )
+
+    # (a) Europe/Berlin, METEOBLUE_DAYTIME_UTC_TIMES patched to _ZONE_TIMES.
+    monkeypatch.setattr(
+        "wxverify.worker.round.METEOBLUE_DAYTIME_UTC_TIMES", _ZONE_TIMES
     )
-    assert max_gap < timedelta(hours=12), (
-        "at this assertion: correct = under the 12-hour staleness limit,"
-        f" got = {max_gap}"
-    )
+    _check_zone("Europe/Berlin", "dt7a-site", require_exactly_four=True, check_gap=True)
+    monkeypatch.undo()
+
+    # (b) the shipped constant (unpatched), three zones.
+    for timezone in ("Europe/Berlin", "Etc/GMT-14", "Etc/GMT+12"):
+        _check_zone(
+            timezone,
+            f"dt7b-{timezone}-site",
+            require_exactly_four=False,
+            check_gap=False,
+        )
 
     for _ in range(4):
         reserve_budget(conn, "meteoblue", 1, 16000)
@@ -1875,11 +2140,16 @@ def test_dt7_the_package_never_exceeds_the_daily_call_limit(
 def test_dt8_the_packages_interval_no_longer_moves_its_calls(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """DT8: the package's ``fetch_interval_minutes`` set to 720 (instead
-    of the seeded 360). Ticking through the day's four times still gives
-    the same three set daytime slots -- the package's own interval does
-    not move its calls, unlike an ordinary feed, whose next download
-    from a 00:10 round would land at 12:10 (00:10 + 720 minutes)."""
+    """DT8/TU7: the package's ``fetch_interval_minutes`` set to 720
+    (instead of the seeded 360), under ``METEOBLUE_DAYTIME_UTC_TIMES``
+    patched to ``_NIGHT_TIMES``. Ticking through the day's four times
+    still gives the same three set daytime slots -- the package's own
+    interval does not move its calls, unlike an ordinary feed, whose
+    next download from a 00:10 round would land at 12:10 (00:10 + 720
+    minutes)."""
+    monkeypatch.setattr(
+        "wxverify.worker.round.METEOBLUE_DAYTIME_UTC_TIMES", _NIGHT_TIMES
+    )
     db, conn, _site_id, _feed_ids, standin, clock = _night(
         tmp_path, monkeypatch, subscribe=()
     )

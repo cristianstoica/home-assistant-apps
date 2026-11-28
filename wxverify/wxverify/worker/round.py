@@ -3,9 +3,10 @@
 Each night's round fetches every scheduled feed at the setting
 ``scoring_round_local_time`` with up to three quick retries; each feed's
 daytime downloads follow at fixed local times counted from the round, except
-the meteoblue package's, which use ``METEOBLUE_DAYTIME_LOCAL_TIMES``. Every
-round and slot instant is a local wall time on one day's ``schedule_day``,
-through ``local_clock_utc``.
+the meteoblue package's. Every round and other slot instant is a local wall
+time on one day's ``schedule_day``, through ``local_clock_utc``. The
+package's slots are the UTC times ``METEOBLUE_DAYTIME_UTC_TIMES``, each
+placed on the local day whose bounds hold it, not wall times.
 
 Every function runs in the caller's transaction and never commits, and reads
 the clock only through ``now_utc``. ``worker/scheduler.py`` and
@@ -23,7 +24,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Final
-from zoneinfo import ZoneInfoNotFoundError
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from wxverify.core.timeutil import isoformat_utc, local_day_slots
 from wxverify.db.queue import enqueue_if_absent, enqueue_if_absent_with_cooldown
@@ -68,11 +69,19 @@ _TRY_OFFSETS: Final = (timedelta(0), *ROUND_RETRY_OFFSETS)
 DAYTIME_MAX_RETRIES: Final = 3
 DAYTIME_FAILURE_COOLDOWN: Final = timedelta(hours=1)
 
-#: The meteoblue package's daytime calls, as site-local (hour, minute), in
-#: clock order: the round is the day's first call, and the latest round
-#: time (05:00) is before the first of these. Retries give up the last one
-#: first. A trial; each change ships with a release.
-METEOBLUE_DAYTIME_LOCAL_TIMES: Final = ((6, 30), (17, 10), (19, 10))
+#: The meteoblue package's daytime calls, as UTC (hour, minute), not site
+#: times: each call keeps its UTC instant all year, and its site time moves
+#: an hour at each clock change. A placeholder value; this is the one place
+#: to change the times, and each change ships with a release. Each time is
+#: a slot of the local day whose bounds hold its instant, labelled in site
+#: time; one before 05:30 site time on that day is skipped, so the round
+#: stays the day's first call. Retries give up the latest slot first.
+METEOBLUE_DAYTIME_UTC_TIMES: Final = ((4, 30), (15, 10), (17, 10))
+# The earliest site time of a package slot, in minutes after midnight: the
+# latest round setting (05:00) plus the round's bound (30 minutes).
+_PACKAGE_EARLIEST_MINUTES: Final = _ROUND_LATEST_MINUTES + ROUND_BOUND // timedelta(
+    minutes=1
+)
 
 _LOCAL_TIME_RE: Final = re.compile(r"([01]\d|2[0-3]):([0-5]\d)")
 _MINUTES_PER_DAY: Final = 24 * 60
@@ -512,8 +521,29 @@ def _daytime_slots(
 
 
 def _package_daytime_slots(day: DayRecord) -> list[tuple[str, datetime]]:
-    """The meteoblue package's daytime slots on ``day``."""
-    return _slots_at(day, [h * 60 + m for h, m in METEOBLUE_DAYTIME_LOCAL_TIMES])
+    """The meteoblue package's daytime slots on ``day``, sorted by instant.
+
+    Each ``METEOBLUE_DAYTIME_UTC_TIMES`` time, taken on the UTC dates the
+    day before, of and after the local date, is a slot when its instant lies
+    in the day's stored bounds and is not before 05:30 site time on the day
+    (``_PACKAGE_EARLIEST_MINUTES``); an earlier one is dropped, not moved.
+    Each slot is ``("HH:MM", instant)``, labelled with its site-local time.
+    Reads the constant on each call.
+    """
+    whole_start, whole_end, _ = local_day_slots(day.local_date, day.timezone)
+    whole = dataclasses.replace(day, day_start_utc=whole_start, day_end_utc=whole_end)
+    hour, minute = divmod(_PACKAGE_EARLIEST_MINUTES, 60)
+    low = max(day.day_start_utc, local_clock_utc(whole, hour, minute))
+    tz = ZoneInfo(day.timezone)
+    slots: list[tuple[str, datetime]] = []
+    for offset in (-1, 0, 1):
+        d = day.local_date + offset * _ONE_DAY
+        for h, m in METEOBLUE_DAYTIME_UTC_TIMES:  # read at call time; tests patch it
+            instant = datetime(d.year, d.month, d.day, h, m, tzinfo=UTC)
+            if low <= instant < day.day_end_utc:
+                local = instant.astimezone(tz)
+                slots.append((f"{local.hour:02d}:{local.minute:02d}", instant))
+    return sorted(slots, key=lambda slot: slot[1])
 
 
 def _slot_covered(
@@ -547,7 +577,7 @@ def enqueue_due_daytime_downloads(
     """Enqueue each feed's latest due daytime slot.
 
     Per enabled site, the slots of the date whose ``schedule_day`` holds
-    ``now_utc``: the meteoblue package's set times, every other feed's times
+    ``now_utc``: the meteoblue package's set UTC times, every other feed's times
     counted from the round by its interval. A slot is due when its instant
     has passed, no try of the feed has that slot on the date, and no
     ``unscheduled`` try of the feed on the date started at or after it. Only
