@@ -71,12 +71,15 @@ DAYTIME_FAILURE_COOLDOWN: Final = timedelta(hours=1)
 
 #: The meteoblue package's daytime calls, as UTC (hour, minute), not site
 #: times: each call keeps its UTC instant all year, and its site time moves
-#: an hour at each clock change. A placeholder value; this is the one place
-#: to change the times, and each change ships with a release. Each time is
-#: a slot of the local day whose bounds hold its instant, labelled in site
-#: time; one before 05:30 site time on that day is skipped, so the round
-#: stays the day's first call. Retries give up the latest slot first.
-METEOBLUE_DAYTIME_UTC_TIMES: Final = ((4, 30), (15, 10), (17, 10))
+#: an hour at each clock change. 07:10 and 19:10 come about seven hours
+#: after the 00 and 12 UTC runs; 10:10 is the earliest time at which every
+#: served model's 00 UTC run was available on the days checked. This is the
+#: one place to change the times, and each change ships with a release.
+#: Each time is a slot of the local day whose bounds hold its instant,
+#: labelled in site time; one before 05:30 site time on that day is
+#: skipped, so the round stays the day's first call. Retries give up the
+#: latest slot first.
+METEOBLUE_DAYTIME_UTC_TIMES: Final = ((7, 10), (10, 10), (19, 10))
 # The earliest site time of a package slot, in minutes after midnight: the
 # latest round setting (05:00) plus the round's bound (30 minutes).
 _PACKAGE_EARLIEST_MINUTES: Final = _ROUND_LATEST_MINUTES + ROUND_BOUND // timedelta(

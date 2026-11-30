@@ -53,23 +53,22 @@ R = STANDARD_NIGHT_R  # 2024-06-11 (the standard night: R = D + 1)
 
 # Two UTC-times tuples patched onto ``METEOBLUE_DAYTIME_UTC_TIMES``, so a
 # test's ticks and labels stay fixed when the shipped times change.
-# ``_ZONE_TIMES`` is the zone-mapping tuple (equal to the shipped
-# placeholder, but patched explicitly so these tests do not depend on
-# that coincidence).
+# ``_ZONE_TIMES`` is the zone-mapping tuple (the earlier placeholder
+# times, kept so the zone tests below keep their written-out instants).
 # ``_NIGHT_TIMES`` keeps the standard night's (a UTC site) pre-existing
-# ticks and labels: under the shipped/``_ZONE_TIMES`` placeholder, a UTC
-# site's 04:30Z slot falls before the 05:30 site-time limit and is
-# dropped, which these older tests do not exercise.
+# ticks and labels: under ``_ZONE_TIMES``, a UTC site's 04:30Z slot falls
+# before the 05:30 site-time limit and is dropped, which these older
+# tests do not exercise.
 _ZONE_TIMES = ((4, 30), (15, 10), (17, 10))
 _NIGHT_TIMES = ((6, 30), (17, 10), (19, 10))
 
 
-def test_tu1_the_shipped_constant_is_the_placeholder_utc_times() -> None:
-    """TU1: the shipped ``METEOBLUE_DAYTIME_UTC_TIMES`` equals the
-    placeholder UTC times, 04:30, 15:10 and 17:10. When the times
-    change, this is the only test literal to update."""
-    assert METEOBLUE_DAYTIME_UTC_TIMES == ((4, 30), (15, 10), (17, 10)), (
-        "at this assertion: correct = ((4, 30), (15, 10), (17, 10)),"
+def test_tu1_the_shipped_constant_is_the_chosen_utc_times() -> None:
+    """TU1: the shipped ``METEOBLUE_DAYTIME_UTC_TIMES`` equals the chosen
+    UTC times, 07:10, 10:10 and 19:10. When the times change, this is the
+    only test literal to update."""
+    assert METEOBLUE_DAYTIME_UTC_TIMES == ((7, 10), (10, 10), (19, 10)), (
+        "at this assertion: correct = ((7, 10), (10, 10), (19, 10)),"
         f" got = {METEOBLUE_DAYTIME_UTC_TIMES!r}"
     )
 

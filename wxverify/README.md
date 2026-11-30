@@ -1066,17 +1066,22 @@ With the default cadences, each enabled site makes:
   add-on's defaults are set for Europe; for a site outside Europe, switch it off
   for that site on the Sites page, under Feed Subscriptions.
 - Meteoblue: one multimodel package call at the scoring round (`00:10` site
-  time by default) and at each of three set UTC times, `04:30`, `15:10` and
-  `17:10`, or `4` calls per enabled site per UTC day. The times are set in the
+  time by default) and at each of three set UTC times, `07:10`, `10:10` and
+  `19:10`, or `4` calls per enabled site per UTC day. The times are set in the
   code. Because they are UTC times, their site times move an hour at each clock
   change. A time that falls before `05:30` site time is skipped that day. The
   feed's interval no longer moves these calls; it still decides when the feed
   reads as stale and how long a failed call waits before retrying. The current
-  package costs `16000` credits per call. These times are a short test of how
-  soon after each run the earliest models are published. Where no time is
-  skipped, the longest gap between the set times, from `17:10` to `04:30` UTC,
-  is under the `12`-hour staleness limit, so the package does not read as stale
-  between calls.
+  package costs `16000` credits per call. `07:10` and `19:10` UTC are about
+  seven hours after the `00` and `12` UTC runs, by which time the ICON run had
+  been published on all `2` mornings and `3` evenings checked; `10:10` UTC is
+  the earliest time at which the `00` UTC run of all ten served models was
+  available on each of `13` days checked. Where no time is skipped, the longest
+  gap between the set times, from `19:10` to `07:10` UTC, is `12` hours, the
+  same as the staleness limit. Where the scoring round falls inside that gap,
+  it splits it in two; where it does not, the package can read as stale
+  briefly, from `12` hours after the `19:10` call ends until the `07:10` call
+  ends, or longer if that call fails.
 
 The run a forward Open-Meteo forecast is labelled with, and the time it is
 recorded as issued, are estimated from the time of the fetch: the add-on
