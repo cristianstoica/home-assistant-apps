@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.16.28
+
+Meteoblue's three daytime calls are now set in UTC, at 07:10, 10:10
+and 19:10 UTC (they were set in site time), so each call keeps the
+same moment all year and its site time moves an hour at each clock
+change. 07:10 and 19:10 UTC are about seven hours after the 00 and 12
+UTC runs, by which time the ICON run had been published on the days
+checked; 10:10 UTC is the earliest time at which every served model's
+00 UTC run was available on the days checked. The scoring round stays
+on site time, at 00:10 by default, and there are still four meteoblue
+calls a UTC day. A call time that falls before 05:30 site time is
+skipped that day, so the round stays the day's first call. The longest
+gap between the set times, from 19:10 to 07:10 UTC, is 12 hours, the
+same as the staleness limit: where the scoring round does not fall
+inside that gap, the package can read as stale briefly, until the
+07:10 call ends.
+Upgrading from 0.16.27: install between 00:40 and 06:30 site time.
+Installed at other times, that UTC day can need a fifth meteoblue
+call, which the credit limit refuses; meteoblue then misses the next
+00:10 scoring round once, and one evening call can move to the next
+UTC midnight.
+
 ## 0.16.27
 
 Meteoblue's daytime calls move to 06:30, 17:10 and 19:10 site time
